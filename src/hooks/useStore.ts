@@ -1,35 +1,38 @@
 /**
- * useStore.ts
- * React hook for the global store.
- * CRITICAL: getSnapshot must return the SAME reference when nothing changed.
- * Returning a new object literal every call causes React error #185
- * (Maximum update depth exceeded).
+ * useStore.ts — No module-level side effects.
+ * Previous version called store.subscribe() at module level which
+ * triggered the circular init chain → "Cannot access 'T' before initialization"
  */
 import { useSyncExternalStore } from "react";
 import { store } from "@/lib/store";
 
-// Stable snapshot — same object reference until store._notify() is called
-let _snapshot = {
-  chats:         store.chats,
-  profile:       store.profile,
-  chatCount:     store.chatCount,
-  chatsLoaded:   store.chatsLoaded,
-  profileLoaded: store.profileLoaded,
-};
+// getSnapshot builds a new object only when called;
+// useSyncExternalStore compares by reference so we cache it.
+let _cache: ReturnType<typeof buildSnapshot> | null = null;
 
-// Rebuild snapshot only when store notifies (i.e. data actually changed)
-store.subscribe(() => {
-  _snapshot = {
+function buildSnapshot() {
+  return {
     chats:         store.chats,
     profile:       store.profile,
     chatCount:     store.chatCount,
     chatsLoaded:   store.chatsLoaded,
     profileLoaded: store.profileLoaded,
   };
-});
+}
 
-function getSnapshot() { return _snapshot; }
-function subscribe(cb: () => void) { return store.subscribe(cb); }
+// Lazily create the snapshot on first call
+function getSnapshot() {
+  if (!_cache) _cache = buildSnapshot();
+  return _cache;
+}
+
+// subscribe wires the store listener and invalidates the cache on change
+function subscribe(cb: () => void) {
+  return store.subscribe(() => {
+    _cache = buildSnapshot(); // rebuild stable ref
+    cb();
+  });
+}
 
 export function useStore() {
   return useSyncExternalStore(subscribe, getSnapshot);

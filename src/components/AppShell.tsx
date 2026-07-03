@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, Suspense, lazy } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { store } from "@/lib/store";
 import { useStore } from "@/hooks/useStore";
+import { db } from "@/integrations/firebase/config";
 import Skeleton from "./Skeleton";
 
 const VyomLogo = ({ size = 26 }: { size?: number }) => (
@@ -56,10 +57,33 @@ const AppShell = () => {
   const { user } = useAuth();
   const storeSnap = useStore();
 
-  // Init global store when user logs in
+  // Wire Firestore real-time subscription when user logs in
+  // Done here (not in store.ts) so firebase is guaranteed to be initialized
   useEffect(() => {
-    if (user) store.init(user.uid);
-    else store.reset();
+    if (!user) { store.reset(); return; }
+    const uid = user.uid;
+    store.chatsLoaded = false;
+    store.notify();
+
+    if (!db) { store.chatsLoaded = true; store.notify(); return; }
+
+    import("firebase/firestore").then(({ collection, query, where, orderBy, limit, onSnapshot }) => {
+      const q = query(
+        collection(db!, "conversations"),
+        where("userId", "==", uid),
+        orderBy("updatedAt", "desc"),
+        limit(100)
+      );
+      const unsub = onSnapshot(q,
+        snap => {
+          store.setChats(snap.docs.map(d => ({ id: d.id, ...d.data() } as any)));
+        },
+        () => { store.chatsLoaded = true; store.notify(); }
+      );
+      store.setUnsub(unsub);
+    }).catch(() => { store.chatsLoaded = true; store.notify(); });
+
+    return () => store.setUnsub(null);
   }, [user?.uid]);
 
   const isTab = TAB_ROUTES.includes(location.pathname);

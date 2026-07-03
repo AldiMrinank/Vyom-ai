@@ -17,18 +17,10 @@ const RATE_LIMIT_PER_MINUTE = 20;
 // paid one — that was never actually offered in the app's UI. If you add a
 // model to settings.ts, add it here too.
 const ALLOWED_MODELS = new Set([
-  // Vision + text (recommended default)
-  "google/gemini-2.5-flash-preview-05-20",
-  // Strong free text models
-  "google/gemma-3-12b-it:free",
-  "meta-llama/llama-3.3-70b-instruct:free",
-  "meta-llama/llama-3.1-8b-instruct:free",
-  "deepseek/deepseek-chat-v3-0324:free",
-  "deepseek/deepseek-r1:free",
-  "qwen/qwen-2.5-72b-instruct:free",
-  "mistralai/mistral-7b-instruct:free",
-  "microsoft/phi-4-reasoning:free",
-  "openrouter/auto",
+  "openai/gpt-oss-120b",
+  "openai/gpt-oss-20b",
+  "google/gemma-4-31b-it:free",
+  "google/gemma-4-26b-a4b-it:free",
 ]);
 
 let certsCache = null;
@@ -188,7 +180,7 @@ export async function onRequestPost({ request, env }) {
   const hasImage = body.messages.some(m =>
     Array.isArray(m.content) && m.content.some(c => c.type === "image_url")
   );
-  const requestedModel = hasImage ? "google/gemini-2.5-flash-preview-05-20" : (body.model || "google/gemini-2.5-flash-preview-05-20");
+  const requestedModel = hasImage ? "openai/gpt-oss-120b" : (body.model || "openai/gpt-oss-120b");
 
   if (!ALLOWED_MODELS.has(requestedModel)) {
     return new Response(
@@ -213,11 +205,10 @@ export async function onRequestPost({ request, env }) {
   }
 
   const FALLBACK_MODELS = [
-    "google/gemini-2.5-flash-preview-05-20",
-    "meta-llama/llama-3.3-70b-instruct:free",
-    "deepseek/deepseek-chat-v3-0324:free",
-    "qwen/qwen-2.5-72b-instruct:free",
-    "mistralai/mistral-7b-instruct:free",
+    "openai/gpt-oss-120b",
+    "google/gemma-4-31b-it:free",
+    "openai/gpt-oss-20b",
+    "google/gemma-4-26b-a4b-it:free",
   ];
 
   const doFetch = (m) => fetch("https://openrouter.ai/api/v1/chat/completions", {
