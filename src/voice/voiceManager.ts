@@ -200,7 +200,11 @@ export class VoiceManager {
 
   stop() {
     this._clearSilence();
-    this.recognizer?.stop();
+    // Set running=false BEFORE stopping so onend doesn't trigger restart
+    if (this.recognizer) {
+      this.recognizer.stop();
+      this.recognizer = null;
+    }
     this._stopAmplitude();
     cancelSpeech();
     this._setPhase("idle");

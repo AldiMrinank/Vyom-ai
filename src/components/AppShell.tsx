@@ -5,7 +5,6 @@ import { useEffect, useRef, useState, Suspense, lazy } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { store } from "@/lib/store";
 import { useStore } from "@/hooks/useStore";
-import { db } from "@/integrations/firebase/config";
 import Skeleton from "./Skeleton";
 
 const VyomLogo = ({ size = 26 }: { size?: number }) => (

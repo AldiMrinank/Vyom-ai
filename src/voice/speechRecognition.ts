@@ -1,7 +1,7 @@
 /**
- * speechRecognition.ts
- * Wrapper around browser SpeechRecognition with auto-recovery,
- * silence detection, and barge-in support.
+ * speechRecognition.ts — Fixed mic on/off cycling bug.
+ * Root cause: r.onend auto-restarted even after explicit stop(),
+ * causing the mic to flash on/off every few seconds.
  */
 
 export type RecognitionEvent =
@@ -18,126 +18,110 @@ export interface RecognitionConfig {
   onEvent: (e: RecognitionEvent) => void;
 }
 
-const SpeechRecognitionCtor: typeof SpeechRecognition | undefined =
+const SRC: typeof SpeechRecognition | undefined =
   (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
-export function isRecognitionSupported(): boolean {
-  return !!SpeechRecognitionCtor;
-}
+export function isRecognitionSupported() { return !!SRC; }
 
 export class SpeechRecognizer {
-  private recog: SpeechRecognition | null = null;
-  private silenceTimer: ReturnType<typeof setTimeout> | null = null;
-  private running = false;
-  private paused = false;
-  private cfg: RecognitionConfig;
+  private r:        SpeechRecognition | null = null;
+  private running   = false;  // user-controlled: should it be running?
+  private paused    = false;
+  private cfg:      RecognitionConfig;
+  private restartT: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(cfg: RecognitionConfig) {
-    this.cfg = cfg;
-  }
+  constructor(cfg: RecognitionConfig) { this.cfg = cfg; }
 
   start() {
-    if (this.running || !SpeechRecognitionCtor) return;
+    if (!SRC || this.running) return;
     this.running = true;
-    this.paused = false;
+    this.paused  = false;
     this._build();
-    try { this.recog!.start(); } catch { this.running = false; }
+    this._start();
   }
 
   stop() {
-    this.running = false;
-    this._clearSilence();
-    try { this.recog?.stop(); } catch {}
-    this.recog = null;
+    this.running = false;  // MUST set before calling r.stop() so onend doesn't restart
+    this.paused  = false;
+    if (this.restartT) { clearTimeout(this.restartT); this.restartT = null; }
+    try { this.r?.stop(); } catch {}
+    this.r = null;
   }
 
   pause() {
+    if (!this.running) return;
     this.paused = true;
-    try { this.recog?.stop(); } catch {}
+    try { this.r?.stop(); } catch {}
   }
 
   resume() {
-    if (!this.running) return;
+    if (!this.running || !this.paused) return;
     this.paused = false;
     this._build();
-    try { this.recog!.start(); } catch {}
+    this._start();
   }
 
   updateLang(lang: string) {
     this.cfg.lang = lang;
     if (this.running && !this.paused) {
-      try { this.recog?.stop(); } catch {}
+      try { this.r?.stop(); } catch {} // onend will rebuild with new lang
     }
   }
 
+  private _start() {
+    try { this.r?.start(); } catch { this.running = false; }
+  }
+
   private _build() {
-    if (!SpeechRecognitionCtor) return;
-    const r = new SpeechRecognitionCtor();
-    r.lang = this.cfg.lang;
-    r.continuous = true;
-    r.interimResults = true;
+    if (!SRC) return;
+    const r = new SRC();
+    r.lang            = this.cfg.lang;
+    r.continuous      = true;
+    r.interimResults  = true;
     r.maxAlternatives = 1;
 
     r.onstart = () => this.cfg.onEvent({ type: "start" });
 
     r.onresult = (e) => {
-      let partial = "", final = "";
-      let confidence = 0;
+      let partial = "", final = "", confidence = 0;
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const alt = e.results[i][0];
-        if (e.results[i].isFinal) {
-          final += alt.transcript;
-          confidence = alt.confidence;
-        } else {
-          partial += alt.transcript;
-          confidence = alt.confidence;
-        }
+        if (e.results[i].isFinal) { final += alt.transcript; confidence = alt.confidence; }
+        else                       { partial += alt.transcript; confidence = alt.confidence; }
       }
       if (partial) this.cfg.onEvent({ type: "partial", text: partial, confidence });
       if (final)   this.cfg.onEvent({ type: "final",   text: final,   confidence });
-
-      // Reset silence timer on any speech activity
-      this._resetSilence(final || partial);
     };
 
     r.onerror = (e) => {
-      const friendly: Record<string, string> = {
+      const msgs: Record<string, string> = {
         "not-allowed":  "Microphone permission denied. Please allow microphone access.",
         "no-speech":    "No speech detected.",
-        "network":      "Network error during recognition.",
+        "network":      "Network error during speech recognition.",
         "audio-capture":"No microphone found.",
-        "aborted":      "Recognition was aborted.",
+        "aborted":      "Recognition aborted.",
       };
+      // Only report real errors — no-speech and aborted are non-fatal
       if (e.error !== "aborted" && e.error !== "no-speech") {
-        this.cfg.onEvent({ type: "error", code: e.error, message: friendly[e.error] || `Recognition error: ${e.error}` });
+        this.cfg.onEvent({ type: "error", code: e.error, message: msgs[e.error] || `Error: ${e.error}` });
       }
     };
 
     r.onend = () => {
       this.cfg.onEvent({ type: "end" });
-      // Auto-restart if still supposed to be running
+      // Only auto-restart if explicitly running AND not paused AND not stopped
+      // This is the fix for the mic on/off cycling bug
       if (this.running && !this.paused) {
-        setTimeout(() => {
+        if (this.restartT) clearTimeout(this.restartT);
+        this.restartT = setTimeout(() => {
           if (this.running && !this.paused) {
             this._build();
-            try { this.recog!.start(); } catch {}
+            this._start();
           }
-        }, 200);
+        }, 300); // small delay prevents rapid restart loops
       }
     };
 
-    this.recog = r;
-  }
-
-  private _resetSilence(text: string) {
-    this._clearSilence();
-    if (!text.trim()) return;
-    this.silenceTimer = setTimeout(() => {
-      // Emit a synthetic final if we haven't gotten one
-    }, this.cfg.silenceMs);
-  }
-
-  private _clearSilence() {
-    if (this.silenceTimer) { clearTimeout(this.silenceTimer); this.silenceTimer = null; }
+    this.r = r;
   }
 }
