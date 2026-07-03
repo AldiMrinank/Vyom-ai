@@ -57,27 +57,28 @@ const AppShell = () => {
   const storeSnap = useStore();
 
   // Wire Firestore real-time subscription when user logs in
-  // Done here (not in store.ts) so firebase is guaranteed to be initialized
   useEffect(() => {
     if (!user) { store.reset(); return; }
     const uid = user.uid;
     store.chatsLoaded = false;
     store.notify();
 
-    if (!db) { store.chatsLoaded = true; store.notify(); return; }
-
-    import("firebase/firestore").then(({ collection, query, where, orderBy, limit, onSnapshot }) => {
+    // Import both firebase modules dynamically — db is resolved inside the callback
+    Promise.all([
+      import("@/integrations/firebase/config"),
+      import("firebase/firestore"),
+    ]).then(([{ db }, { collection, query, where, orderBy, limit, onSnapshot }]) => {
+      if (!db) { store.chatsLoaded = true; store.notify(); return; }
       const q = query(
-        collection(db!, "conversations"),
+        collection(db, "conversations"),
         where("userId", "==", uid),
         orderBy("updatedAt", "desc"),
         limit(100)
       );
-      const unsub = onSnapshot(q,
-        snap => {
-          store.setChats(snap.docs.map(d => ({ id: d.id, ...d.data() } as any)));
-        },
-        () => { store.chatsLoaded = true; store.notify(); }
+      const unsub = onSnapshot(
+        q,
+        snap => { store.setChats(snap.docs.map(d => ({ id: d.id, ...d.data() } as any))); },
+        ()   => { store.chatsLoaded = true; store.notify(); }
       );
       store.setUnsub(unsub);
     }).catch(() => { store.chatsLoaded = true; store.notify(); });
