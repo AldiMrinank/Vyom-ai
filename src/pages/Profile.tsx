@@ -29,11 +29,11 @@ const Profile = () => {
   const navigate = useNavigate();
   const { theme, accent, setTheme, setAccent } = useTheme();
 
+  // Use cached profile from store if available — instant load
+  const cachedProfile = store.profile;
   const [profile, setProfile] = useState<Profile | null>(cachedProfile as any ?? null);
   const storeSnap = useStore();
   const [stats, setStats] = useState({ chats: 0, searches: 0 });
-  // Use cached profile from store if available — instant load
-  const cachedProfile = store.profile;
   const [loading, setLoading] = useState(!cachedProfile);
   const [modal, setModal] = useState<Modal>(null);
   const [form, setForm] = useState<Profile>({ displayName: "", avatarUrl: "", bio: "" });
