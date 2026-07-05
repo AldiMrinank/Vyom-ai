@@ -188,14 +188,29 @@ export class VoiceManager {
   /* ── Public API ── */
   async start() {
     this.finalBuffer = "";
+    
+    // Check for browser support
+    const { isRecognitionSupported } = await import("./speechRecognition");
+    if (!isRecognitionSupported()) {
+      this.cb.onError("Speech recognition is not supported in this browser. Please try Chrome or Safari.");
+      this._setPhase("error");
+      return;
+    }
+
     // Try real amplitude in background — won't block start, won't trigger extra permission dialog
     // because SpeechRecognition already triggers the mic permission prompt
     this._startSyntheticAmplitude(); // start synthetic immediately
     this._buildRecognizer();
-    this.recognizer?.start();
-    this._setPhase("listening");
-    // After recognition starts (mic permission granted), upgrade to real amplitude
-    setTimeout(() => { if (this.mounted) this._tryRealAmplitude(); }, 1500);
+    
+    try {
+      this.recognizer?.start();
+      this._setPhase("listening");
+      // After recognition starts (mic permission granted), upgrade to real amplitude
+      setTimeout(() => { if (this.mounted) this._tryRealAmplitude(); }, 1500);
+    } catch (err: any) {
+      this.cb.onError(err.message || "Failed to start microphone.");
+      this._setPhase("error");
+    }
   }
 
   stop() {

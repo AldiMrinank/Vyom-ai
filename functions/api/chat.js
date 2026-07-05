@@ -21,6 +21,13 @@ const ALLOWED_MODELS = new Set([
   "openai/gpt-oss-20b",
   "google/gemma-4-31b-it:free",
   "google/gemma-4-26b-a4b-it:free",
+  "google/gemini-2.0-flash-exp:free",
+  "google/gemma-3-12b-it:free",
+  "meta-llama/llama-3.3-70b-instruct:free",
+  "openrouter/auto",
+  "deepseek/deepseek-r1:free",
+  "microsoft/phi-4-reasoning:free",
+  "vyom-auto",
 ]);
 
 let certsCache = null;
@@ -180,7 +187,14 @@ export async function onRequestPost({ request, env }) {
   const hasImage = body.messages.some(m =>
     Array.isArray(m.content) && m.content.some(c => c.type === "image_url")
   );
-  const requestedModel = hasImage ? "openai/gpt-oss-120b" : (body.model || "openai/gpt-oss-120b");
+  let requestedModel = hasImage ? "openai/gpt-oss-120b" : (body.model || "openai/gpt-oss-120b");
+
+  // Handle smart routing if client sends 'vyom-auto'
+  if (requestedModel === "vyom-auto") {
+    const lastUser = [...body.messages].reverse().find(m => m.role === "user");
+    const text = typeof lastUser?.content === "string" ? lastUser.content : "";
+    requestedModel = (text.length < 80 && !hasImage) ? "openai/gpt-oss-20b" : "openai/gpt-oss-120b";
+  }
 
   if (!ALLOWED_MODELS.has(requestedModel)) {
     return new Response(

@@ -127,12 +127,19 @@ const Chat = () => {
   // Load messages when convId changes
   useEffect(() => {
     if (!convId || !user || !db) return;
+    // Don't clear local messages if we just started this conversation locally
+    if (convId.startsWith("local-")) return;
+
     setLoadingMsgs(true);
     const msgsRef = collection(db, "conversations", convId, "messages");
     getDocs(query(msgsRef, orderBy("createdAt","desc"), limit(PAGE))).then(snap => {
       if (!mountedRef.current) return;
       const loaded = snap.docs.reverse().map(d => ({ id: d.id, ...d.data() } as Msg));
-      setMessages(loaded);
+      // Only replace messages if we're not currently streaming (avoids race condition on first message)
+      setMessages(prev => {
+        if (prev.length > 0 && streamingRef.current) return prev;
+        return loaded;
+      });
       msgCountAtLoad.current = loaded.length;
       firstDocRef.current = snap.docs[snap.docs.length - 1] ?? null;
       setHasOlderMsgs(snap.docs.length === PAGE);
