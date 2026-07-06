@@ -260,10 +260,13 @@ export function useVoiceMode(getToken: () => Promise<string>) {
 
     return () => {
       mountedRef.current = false;
-      mgr.destroy();
-      screenRef.current?.stop();
+      // Clean up all media resources to prevent frozen camera/screen previews
       cameraRef.current?.stop();
+      cameraRef.current = null;
+      screenRef.current?.stop();
+      screenRef.current = null;
       streamTTSRef.current?.cancel();
+      mgr.destroy();
     };
   }, [submitText]);
 

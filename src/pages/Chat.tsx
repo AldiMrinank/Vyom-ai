@@ -57,6 +57,11 @@ const Chat = () => {
   const [convId, setConvId] = useState<string|null>(convParam);
   const [messages, setMessages] = useState<Msg[]>([]);
   const [streaming, setStreaming] = useState(false);
+  const [slowRequest, setSlowRequest] = useState(false);
+  // Show toast when AI is taking >15s
+  useEffect(() => {
+    if (slowRequest) toast("Taking longer than usual... The AI model may be busy.", { icon: "⏳" });
+  }, [slowRequest]);
   const [loadingMsgs, setLoadingMsgs] = useState(false);
   const [imagePreview, setImagePreview] = useState<string|null>(null);
   const [attachedFile, setAttachedFile] = useState<ParsedFile|null>(null);
@@ -269,6 +274,8 @@ const Chat = () => {
 
     streamingRef.current = true;
     setStreaming(true);
+    setSlowRequest(false);
+    const slowTimer = setTimeout(() => { if (mountedRef.current) setSlowRequest(true); }, 15_000);
 
     const memoryInjection = memoryContext;
     const history: ChatMsg[] = [...msgHistory, userMsg].map(m => ({
@@ -301,7 +308,7 @@ const Chat = () => {
           acc += chunk;
           if (Date.now() - lastRender > 60) flushAcc();
         },
-        onDone: () => { flushAcc(); },
+        onDone: (partial?: boolean) => { flushAcc(); if (partial) console.warn("[vyom] Partial stream response"); },
       });
     } catch (err) {
       if (!mountedRef.current) return;
