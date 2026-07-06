@@ -153,7 +153,8 @@ export class VoiceManager {
         }
 
         if (e.type === "error") {
-          if (e.code === "not-allowed") {
+          console.error("[VoiceManager] Recognition error:", e);
+          if (e.code === "not-allowed" || e.code === "audio-capture" || e.code === "network") {
             this.cb.onError(e.message);
             this._setPhase("error");
           }
@@ -253,6 +254,7 @@ export class VoiceManager {
   sendManualText(text: string, image?: string) {
     this._clearSilence();
     this.finalBuffer = "";
+    this._setPhase("thinking");
     this.onFinalText?.(text, image);
   }
 

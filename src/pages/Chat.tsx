@@ -135,11 +135,15 @@ const Chat = () => {
     getDocs(query(msgsRef, orderBy("createdAt","desc"), limit(PAGE))).then(snap => {
       if (!mountedRef.current) return;
       const loaded = snap.docs.reverse().map(d => ({ id: d.id, ...d.data() } as Msg));
-      // Only replace messages if we're not currently streaming (avoids race condition on first message)
+      
       setMessages(prev => {
+        // If we have messages and are streaming, don't overwrite with (potentially empty) DB state
         if (prev.length > 0 && streamingRef.current) return prev;
+        // If the DB has messages, use them. If DB is empty but we have local messages, keep local.
+        if (loaded.length === 0 && prev.length > 0) return prev;
         return loaded;
       });
+
       msgCountAtLoad.current = loaded.length;
       firstDocRef.current = snap.docs[snap.docs.length - 1] ?? null;
       setHasOlderMsgs(snap.docs.length === PAGE);
